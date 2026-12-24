@@ -36,7 +36,7 @@ from openai import OpenAI
 def run_agent():
     client = OpenAI()
     resp = client.chat.completions.create(
-        model="gpt-4o-mini",
+        model="gpt-5.5",
         messages=[{"role": "user", "content": "Say hi in 3 words"}],
     )
     return resp.choices[0].message.content
@@ -78,7 +78,7 @@ def charge_card(amount: int) -> dict:
 pip install agenttape            # core (stdlib only, zero deps)
 pip install "agenttape[openai]"  # + automatic OpenAI interception
 pip install "agenttape[yaml]"    # + PyYAML for faster large-cassette parsing
-pip install "agenttape[all]"     # everything
+pip install "agenttape[all]"     # all built-in adapters + enhancements
 ```
 
 ## pytest integration
@@ -112,9 +112,9 @@ agenttape view cassettes/x.yaml      # self-contained HTML viewer
 
 | Start here | Go deeper |
 | --- | --- |
-| [What is AgentTape?](https://MITHRAN-BALACHANDER.github.io/AgentTape/) | [Core Concepts](https://MITHRAN-BALACHANDER.github.io/AgentTape/cassettes/) |
-| [Your First Recording](https://MITHRAN-BALACHANDER.github.io/AgentTape/your-first-recording/) | [Testing AI Apps](https://MITHRAN-BALACHANDER.github.io/AgentTape/testing-ai-apps/) |
-| [Quickstart](https://MITHRAN-BALACHANDER.github.io/AgentTape/quickstart/) | [Python API Reference](https://MITHRAN-BALACHANDER.github.io/AgentTape/api/) |
+| [What is AgentTape?](https://agenttape.mithran.app/) | [Core Concepts](https://agenttape.mithran.app/cassettes/) |
+| [Your First Recording](https://agenttape.mithran.app/your-first-recording/) | [Testing AI Apps](https://agenttape.mithran.app/testing-ai-apps/) |
+| [Quickstart](https://agenttape.mithran.app/quickstart/) | [Python API Reference](https://agenttape.mithran.app/api/) |
 
 ## License
 

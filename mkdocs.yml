@@ -1,6 +1,6 @@
 site_name: AgentTape
 site_description: Deterministic record/replay of LLM and tool calls for AI agents.
-site_url: https://MITHRAN-BALACHANDER.github.io/AgentTape/
+site_url: https://agenttape.mithran.app/
 repo_url: https://github.com/MITHRAN-BALACHANDER/AgentTape
 repo_name: MITHRAN-BALACHANDER/AgentTape
 edit_uri: edit/main/docs/

@@ -8,6 +8,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`pip install "agenttape[all]"` now installs what the docs promise.** The README
+  and the installation guide advertised an `all` extra that `pyproject.toml` never
+  declared, so pip warned about an unknown extra and installed only the
+  dependency-free core. `all` now pulls in every extra AgentTape has a code path
+  for: the adapters (`openai`, `http` for httpx/requests, `langgraph`) and the
+  optional enhancements (`yaml`, `numpy`). The framework convenience extras
+  (`langchain`, `llamaindex`, `crewai`, `autogen`, `mcp`) and `otel` stay opt-in.
+- **Documentation links point at the live docs site** (`https://agenttape.mithran.app/`):
+  the README's documentation table, the PyPI `Documentation` URL and the MkDocs
+  `site_url`, so canonical links and the sitemap no longer name the old `github.io`
+  address (which now only redirects).
+- The installation guide lists Python 3.14 as supported, matching the CI matrix and
+  the PyPI classifiers; the README example and the `agenttape init` scaffold use the
+  same model name as the rest of the docs.
 - **Date/timestamp-shaped strings no longer mutate into `datetime` objects on
   replay.** The YAML emitter left strings like `"2026-06-17"` unquoted, and PyYAML's
   loader (its YAML-1.1 resolver) then read them back as `datetime.date` — while the

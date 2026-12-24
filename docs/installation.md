@@ -10,7 +10,7 @@ title: Installation
 
 ## Requirements
 
-- Python **3.10 – 3.13**
+- Python **3.10 – 3.14**
 - `pip` (or [`uv`](https://github.com/astral-sh/uv), `poetry`, etc.)
 
 That's it. The core engine is built entirely on the Python standard library, so installing AgentTape can't cause a version conflict with the libraries you're testing.
@@ -47,7 +47,7 @@ AgentTape ships **adapters** that automatically intercept popular libraries, and
 | --- | --- | --- |
 | OpenAI adapter | `pip install "agenttape[openai]"` | Auto-intercept the `openai` SDK |
 | Robust YAML | `pip install "agenttape[yaml]"` | PyYAML (C-accelerated parsing for large cassettes) |
-| Everything | `pip install "agenttape[all]"` | All adapters + enhancements |
+| Everything | `pip install "agenttape[all]"` | All built-in adapters (OpenAI, `httpx` / `requests`, LangGraph) + enhancements (PyYAML, NumPy freezing) |
 
 !!! note "Adapters intercept; they don't require code changes"
     With `agenttape[openai]` installed, the OpenAI client is intercepted automatically inside any `use_cassette` block. You don't import or configure the adapter — it activates itself when the session starts. See [Recording APIs](recording-apis.md).
@@ -82,7 +82,7 @@ agenttape init
 
 ## Summary
 
-- `pip install agenttape` — core engine, zero dependencies, Python 3.10–3.13.
+- `pip install agenttape` — core engine, zero dependencies, Python 3.10–3.14.
 - Add `[openai]` for automatic OpenAI interception, `[yaml]` for faster large-cassette parsing.
 - `agenttape --version` confirms the install; `agenttape init` scaffolds a project.
 
