@@ -310,7 +310,7 @@ assets_threshold_bytes = 4096
 ignore_volatile_fields = ["timestamp", "request_id", "x-request-id", "date", "nonce"]
 
 # Optionally pin a model for replay-with-different-model experiments.
-# model_override = "gpt-4o"
+# model_override = "gpt-5.5"
 
 [redact]
 # Extra field names whose values are fully redacted (case-insensitive).

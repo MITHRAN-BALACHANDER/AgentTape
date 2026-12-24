@@ -82,9 +82,10 @@ helpers are thin translators around them.
   `Config`, the loaded `Cassette`, a `FreezeController`, an `Engine`, and the
   installed adapters. The three documented entry points — `use_cassette(...)` (context
   manager) and the `replay()` / `record()` decorators — are thin wrappers around
-  `Session`. A **thread-local active-session stack** (`active_session()`) lets adapters
-  and boundary decorators find the current engine at call time without threading it
-  through every call. On `__enter__`: freeze layer on, push onto stack, install all
+  `Session`. A **`ContextVar`-based active-session stack** (`active_session()`) lets
+  adapters and boundary decorators find the current engine at call time without
+  threading it through every call; each thread *and* each asyncio task gets its own
+  view of the stack. On `__enter__`: freeze layer on, push onto stack, install all
   available adapters. On `__exit__`: uninstall, pop, restore freeze, then
   `_maybe_write()`.
 
@@ -176,6 +177,6 @@ exclusive.
 
 - Ruff line length 100; rule set `E,F,I,UP,B,C4,SIM,RUF` (see `pyproject.toml` for the
   intentional ignores). Run `ruff format` to fix formatting.
-- Supports Python 3.10–3.13; the 3.10 path must avoid 3.11+-only stdlib (hence the
-  `tomli`/`_MiniToml` fallback). CI matrix covers all four versions on Linux/macOS/Windows.
+- Supports Python 3.10–3.14; the 3.10 path must avoid 3.11+-only stdlib (hence the
+  `tomli`/`_MiniToml` fallback). CI matrix covers all five versions on Linux/macOS/Windows.
 - Update `CHANGELOG.md` under `[Unreleased]` and add/adjust tests for any behaviour change.
