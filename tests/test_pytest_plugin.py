@@ -131,3 +131,27 @@ def test_autouse_without_fixture(pytester: pytest.Pytester) -> None:
     )
     pytester.runpytest("--agenttape-record").assert_outcomes(passed=1)
     pytester.runpytest().assert_outcomes(passed=1)
+
+
+def test_marker_passes_network_options(pytester: pytest.Pytester) -> None:
+    pytester.makefile(".toml", agenttape='cassette_dir = "cassettes"\n')
+    pytester.mkdir("cassettes")
+    pytester.path.joinpath("cassettes", "strict.yaml").write_text(
+        "version: '1'\ninteractions: []\n", encoding="utf-8"
+    )
+    pytester.makepyfile(
+        test_strict="""
+        import socket
+        import pytest
+        from agenttape.errors import NetworkBlockedError
+
+        @pytest.mark.agenttape("strict", block_network=True, ignore_hosts=["ok.example"])
+        def test_strict(agenttape_cassette):
+            session = agenttape_cassette.session
+            assert session.block_network is True
+            assert session.ignores_host("ok.example")
+            with pytest.raises(NetworkBlockedError):
+                socket.create_connection(("127.0.0.1", 9), timeout=1)
+        """
+    )
+    pytester.runpytest().assert_outcomes(passed=1)

@@ -111,9 +111,14 @@ Requests reach the engine three ways — know which one a change belongs to:
 1. **Transport adapters** (`adapters/`): patch a library's client so calls route
    through the engine. These are the only mechanism that can *replay* (substitute a
    recorded response). `OpenAIAdapter` (patches `chat.completions.create` /
-   `responses.create`, sync+async) is the primary fully-built one; `HttpxAdapter` /
-   `RequestsAdapter` are the always-on raw-HTTP fallback; `LangGraphAdapter` exists.
-   The registry in `adapters/__init__.py` installs every *available* adapter per
+   `responses.create`, sync+async) is the primary fully-built one; `LangGraphAdapter`
+   exists. The always-on **raw-HTTP layer** — `HttpxAdapter`, `Httpx2Adapter`,
+   `RequestsAdapter` (`adapters/http.py`), `Urllib3Adapter`, `AiohttpAdapter` — covers
+   every mainstream HTTP stack, which is what makes an un-adapted call fail closed in
+   replay (`UnmatchedInteractionError`) instead of reaching the network. They share
+   the body/header helpers in `adapters/http.py`, honour `session.ignores_host()`,
+   and the newer ones step aside when `engine.nested()` (an outer boundary owns the
+   call). The registry in `adapters/__init__.py` installs every *available* adapter per
    session. Adapters use **`RefCountedPatch`** so nested sessions share one patch and
    route to whichever session is active. To add one: subclass `Adapter`, implement
    `available()` / `install()` / `uninstall()`, register it, and inside the patched
@@ -139,6 +144,14 @@ Requests reach the engine three ways — know which one a change belongs to:
   machines. Note: `time.perf_counter` is **never** frozen, so recorded `latency_ms`
   stays real. Datetime freezing is freezegun-lite — it swaps the real `datetime`/`date`
   classes in every already-imported module that holds a direct reference.
+
+- **`hosts.py` + `netguard.py`.** `ignore_hosts` patterns (`HostRules`) name hosts
+  AgentTape leaves alone — never recorded, matched or blocked. `netguard` is the
+  opt-in strict mode (`block_network`): while a replaying session is active it patches
+  `socket.connect` and raises `NetworkBlockedError` for any TCP connection that is not
+  inside a live boundary (`engine.nested()`), not an adapter's deliberate pass-through
+  (`netguard.allowing()`) and not to an ignored host. Opt-in because replay tests
+  often talk to a local database; it never arms for a session that records.
 
 - **`matchers.py` + `canonical.py`.** A matcher reduces a request to a comparison key;
   the engine indexes recordings by `(kind, boundary, key)`. Default `ignore_volatile`

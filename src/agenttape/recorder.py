@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from . import cassette as cassette_io
+from . import netguard
 from .config import Config
 from .engine import Engine
 from .freeze import _REAL_DATETIME, _REAL_UUID4, FreezeController, default_features
+from .hosts import HostRules
 from .matchers import MatcherSpec
 from .redaction import Redactor
 from .schema import SCHEMA_VERSION, Cassette
@@ -58,12 +60,21 @@ class Session:
         cassette_dir: str | Path | None = None,
         format: str | None = None,
         tags: Iterable[str] | None = None,
+        ignore_hosts: Iterable[str] | None = None,
+        block_network: bool | None = None,
     ) -> None:
         self.config = config or Config.load()
         self.name = name
         self.mode = self._resolve_mode(mode, record)
         self.fmt = format or self.config.format
         self.tags = list(tags or [])
+        # Per-call arguments win over agenttape.toml, as everywhere else.
+        self.ignore_hosts = HostRules(
+            self.config.ignore_hosts if ignore_hosts is None else ignore_hosts
+        )
+        self.block_network = (
+            self.config.block_network if block_network is None else bool(block_network)
+        )
 
         cdir = Path(cassette_dir) if cassette_dir else self.config.cassette_dir
         self.path = cassette_io.resolve_path(name, cdir, self.fmt)
@@ -110,6 +121,7 @@ class Session:
         self.meta: dict[str, Any] = {}
         self._adapters: list[Any] = []
         self._stack_token: Any = None
+        self._guarding = False
         self.run_id = str(_REAL_UUID4())
         self.created_at = _REAL_DATETIME.now().isoformat()
 
@@ -130,6 +142,11 @@ class Session:
         self.freeze.__enter__()
         self._stack_token = _session_stack.set((*_session_stack.get(), self))
         self._adapters = install_all(self)
+        # A session that records everything it meets can never leak, so only arm the
+        # strict guard when something could actually be blocked.
+        if self.block_network and not self.engine.flags.record_new:
+            netguard.arm(self)
+            self._guarding = True
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -138,6 +155,9 @@ class Session:
         try:
             uninstall_all(self._adapters)
         finally:
+            if self._guarding:
+                netguard.disarm(self)
+                self._guarding = False
             if self._stack_token is not None:
                 try:
                     _session_stack.reset(self._stack_token)
@@ -208,6 +228,15 @@ class Session:
 
     def set_meta(self, **kwargs: Any) -> None:
         self.meta.update({k: v for k, v in kwargs.items() if v is not None})
+
+    def ignores_host(self, host: str | None, port: int | None = None) -> bool:
+        """True if traffic to ``host`` is outside AgentTape's remit (``ignore_hosts``).
+
+        HTTP adapters pass such requests straight through — never recorded, never
+        matched — and the strict network guard lets their connections out.
+        """
+
+        return self.ignore_hosts.matches(host, port)
 
 
 # --------------------------------------------------------------------------- #

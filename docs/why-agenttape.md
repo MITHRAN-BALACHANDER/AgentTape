@@ -106,7 +106,7 @@ If a request doesn't match the cassette during replay, AgentTape raises immediat
     The idea is inspired by [VCR](https://github.com/vcr/vcr), but AgentTape works at the **boundary** level, not just HTTP. It records LLM SDK calls *and* arbitrary Python tool functions (DB writes, payments) — things that never touch HTTP. It also freezes time, UUIDs, and randomness so prompts that embed "today's date" still match on replay.
 
 ??? question "Do I have to rewrite my agent to use it?"
-    No. Wrap your code in a `with agenttape.use_cassette(...)` block (or a decorator) and the built-in adapters intercept OpenAI/httpx/requests automatically. For custom side-effecting functions, add one `@agenttape.tool` decorator.
+    No. Wrap your code in a `with agenttape.use_cassette(...)` block (or a decorator) and the built-in adapters intercept OpenAI and the common HTTP clients (`httpx`, `requests`, `urllib3`, `aiohttp`) automatically. For custom side-effecting functions, add one `@agenttape.tool` decorator.
 
 ??? question "What if the real API changes?"
     Re-record the cassette and `agenttape diff` shows exactly what changed. That's a feature: drift becomes a reviewable line in a pull request instead of a silent production break.

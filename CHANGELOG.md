@@ -8,6 +8,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Replay can no longer leak through `aiohttp`, `urllib3` or `httpx2`.** Only
+  `httpx` and `requests` were intercepted, so a call made with any other HTTP stack
+  was invisible: never recorded, and — worse — executed *for real* during replay, the
+  silent side effect AgentTape exists to prevent. Three new always-on raw-HTTP
+  adapters close that:
+  - `aiohttp` (`ClientSession`), returning a genuine `ClientResponse` on replay, with
+    redirects (`.history`), cookies and `raise_for_status` behaving as on a live call;
+  - `urllib3` (`HTTPConnectionPool.urlopen`), which covers libraries that drive
+    urllib3 directly — botocore/boto3, the Pinecone and Elasticsearch clients;
+  - `httpx2`, httpx's successor package and the OpenAI SDK's default transport from
+    3.x. With that SDK, calls that bypass the `create` patch (such as
+    `chat.completions.parse`) were going out live in replay.
+
+  An unrecorded request through any of them now raises `UnmatchedInteractionError`
+  in replay, like every other boundary.
 - **`pip install "agenttape[all]"` now installs what the docs promise.** The README
   and the installation guide advertised an `all` extra that `pyproject.toml` never
   declared, so pip warned about an unknown extra and installed only the
@@ -147,6 +162,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Calls through `aiohttp`, `urllib3` and `httpx2` are now recorded — and required
+  in replay.** This is the fix above seen from an existing project: a cassette
+  recorded before this release does not contain those calls, so replaying it now
+  raises `UnmatchedInteractionError` where it used to hit the real service unnoticed.
+  Re-record the cassette to capture them, or list the host in `ignore_hosts` if the
+  traffic is not part of the agent's behaviour (telemetry, a local service). Calls
+  made *inside* an already-recorded boundary — a `@agenttape.tool`, an SDK adapter,
+  `requests` on top of urllib3 — are unaffected: the outer boundary still owns them.
 - Bumped optional/dev/docs dependency floors to current stable major lines while
   preserving Python 3.10–3.13 support: `openai>=1.66` (matches `responses.create`),
   `langgraph>=1.0`, `langchain-core>=0.3`, `llama-index-core>=0.12`, `crewai>=1.0`,
@@ -157,6 +180,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`ignore_hosts`** (`agenttape.toml`, `use_cassette(ignore_hosts=...)` and the pytest
+  marker): hosts AgentTape leaves alone. The HTTP adapters pass their requests
+  straight through — never recorded, never matched — so a telemetry exporter or a
+  service running beside the tests neither bloats the cassette nor fails replay.
+  Patterns are a host or IP with an optional port: `api.example.com`,
+  `*.example.com`, `localhost:5432`, `[::1]:8080`.
+- **`block_network`** strict mode (same three places) and `NetworkBlockedError`.
+  While a session is replaying, any outbound TCP connection that no adapter
+  intercepted — a raw socket, a database driver, `urllib.request` — raises instead of
+  reaching the network, unless it belongs to a `live` boundary or goes to an ignored
+  host. Opt-in, because replay tests often talk to a local database, and it never
+  interferes with a recording. It guards Python sockets; it is defence in depth, not
+  a sandbox (it cannot see connections made in C, such as gRPC's core or `uvloop`).
+- `aiohttp` and `httpx2` extras; `all` now includes them.
+- For adapter authors: `Engine.nested()` (an outer boundary is executing for real, so
+  step aside), `agenttape.netguard.allowing()` (a deliberate pass-through), and
+  `agenttape.engine.Unrecorded` (return a live value, such as an open event stream,
+  without recording it).
 - Python 3.14 to the CI test matrix and the PyPI classifiers.
 
 ## [0.1.0] - 2026-06-16

@@ -9,10 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from .aiohttp import AiohttpAdapter
 from .base import Adapter, RefCountedPatch
-from .http import HttpxAdapter, RequestsAdapter
+from .http import Httpx2Adapter, HttpxAdapter, RequestsAdapter
 from .langgraph import LangGraphAdapter
 from .openai import OpenAIAdapter
+from .urllib3 import Urllib3Adapter
 
 _REGISTRY: list[Adapter] = []
 
@@ -50,17 +52,26 @@ def uninstall_all(adapters: list[Adapter]) -> None:
 # Built-in adapters. Order matters only for cosmetic install order.
 register(OpenAIAdapter())
 register(LangGraphAdapter())
+# The raw-HTTP layer: every mainstream HTTP stack, so that a call AgentTape has no
+# dedicated adapter for is still recorded — and fails closed in replay instead of
+# reaching the network.
 register(HttpxAdapter())
+register(Httpx2Adapter())
 register(RequestsAdapter())
+register(Urllib3Adapter())
+register(AiohttpAdapter())
 
 
 __all__ = [
     "Adapter",
+    "AiohttpAdapter",
+    "Httpx2Adapter",
     "HttpxAdapter",
     "LangGraphAdapter",
     "OpenAIAdapter",
     "RefCountedPatch",
     "RequestsAdapter",
+    "Urllib3Adapter",
     "install_all",
     "register",
     "registry",

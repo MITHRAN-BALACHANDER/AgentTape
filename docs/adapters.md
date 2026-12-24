@@ -10,9 +10,9 @@ title: Custom Adapters
 
 ## When you need one
 
-You have three ways to capture a call: a dedicated **adapter**, the always-on **httpx/requests fallback**, or a **`@agenttape.tool`** wrapper. Reach for a custom adapter when:
+You have three ways to capture a call: a dedicated **adapter**, the always-on **raw HTTP fallback** (`httpx`, `httpx2`, `requests`, `urllib3`, `aiohttp`), or a **`@agenttape.tool`** wrapper. Reach for a custom adapter when:
 
-- The SDK isn't built on `httpx`/`requests` (so the fallback can't see it), **or**
+- The SDK isn't built on one of those HTTP stacks (so the fallback can't see it), **or**
 - You want rich semantics (token usage, model params) and to hand users back real SDK objects, **or**
 - You want users to need *zero* code changes — just `use_cassette` and their normal SDK calls.
 
@@ -120,6 +120,8 @@ def _rehydrate_chat(data):
 !!! note "From the built-in adapters"
     - **Drop volatile/transport kwargs** from the recorded request (`stream`, `timeout`, `extra_headers`) so matching stays stable — see the OpenAI adapter's `_DROP_KEYS`.
     - **Refuse to fake streaming.** A token stream can't be recorded deterministically; raise (or warn) rather than silently calling the network in a replay mode.
+    - **Honour `ignore_hosts`.** If your adapter sees a host, call `session.ignores_host(host, port)` and pass the request straight through when it returns `True` — inside `with agenttape.netguard.allowing():`, so strict mode lets the connection out.
+    - **Step aside when nested.** `session.engine.nested()` is `True` while an outer boundary is executing for real; pass through untouched rather than re-wrapping its response.
     - **Record token usage** via the engine's `usage_extractor` hook so `agenttape inspect` can report tokens and cost.
     - **Patch sync *and* async** entry points if the SDK has both.
 
@@ -137,7 +139,7 @@ Adapters aren't yet exposed through a stable public plugin API — built-ins liv
 ## FAQ
 
 ??? question "Adapter vs `@agenttape.tool` — which should I write?"
-    Use `@tool` for app-level functions you own. Write an adapter when you want to intercept a *library* transparently for all its users, or to capture SDK-specific semantics. If the SDK uses httpx/requests, the [fallback](recording-apis.md) may already cover you with no work.
+    Use `@tool` for app-level functions you own. Write an adapter when you want to intercept a *library* transparently for all its users, or to capture SDK-specific semantics. If the SDK uses httpx, requests, urllib3 or aiohttp, the [fallback](recording-apis.md) may already cover you with no work.
 
 ??? question "How do I avoid double-recording when my SDK uses httpx underneath?"
     The engine's re-entrancy guard handles it: while your adapter's executor runs, the nested httpx call passes through instead of being recorded again. The outermost boundary wins.

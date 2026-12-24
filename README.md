@@ -50,7 +50,7 @@ with agenttape.use_cassette("hello", mode="none"):
     print(run_agent())
 ```
 
-The first block calls OpenAI and saves the prompt and response. The second block blocks the network and returns the saved response instantly.
+The first block calls OpenAI and saves the prompt and response. The second block never touches the network: it returns the saved response instantly, and a call with no recording raises instead of going out.
 
 ## Record your own tools
 
@@ -66,7 +66,7 @@ def charge_card(amount: int) -> dict:
 
 - **Local-first** — no servers, no telemetry, no network during replay.
 - **Deterministic** — same inputs → same recorded output, byte-for-byte (time, UUIDs, and randomness are frozen).
-- **Zero side effects** — a replayed tool never runs for real. Safe for CI.
+- **Zero side effects** — a replayed tool never runs for real, and an unrecorded HTTP call (`httpx`, `requests`, `urllib3`, `aiohttp`) raises instead of going out. Safe for CI.
 - **Almost-no-code** — one `with` block or one decorator; your agent code is unchanged.
 - **Git-friendly** — cassettes are plain YAML you can read, diff, and hand-edit.
 - **Partial replay** — run the LLM live against a new prompt while tools stay frozen.

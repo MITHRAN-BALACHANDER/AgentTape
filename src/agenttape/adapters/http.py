@@ -1,10 +1,16 @@
-"""Raw HTTP fallback adapters for ``httpx`` and ``requests``.
+"""Raw HTTP fallback adapters for ``httpx``, ``httpx2`` and ``requests``.
 
 These patch the transport layer so that *any* SDK built on httpx/requests — even
 ones AgentTape has no dedicated adapter for — is captured and replayed. Matching is
 based on method + URL + body plus non-volatile headers; secret and volatile headers
 (``Authorization``, ``Cookie``, ``User-Agent`` …) are dropped from the recorded
 request so they neither leak to disk nor destabilise matching.
+
+The body/header helpers here are shared by the other raw-HTTP adapters
+(``aiohttp``, ``urllib3``), so every stack records the same cassette shape.
+
+Requests to a host listed in ``ignore_hosts`` are handed straight to the real
+library: never recorded, never matched.
 
 Two correctness rules drive the body/header handling:
 
@@ -24,15 +30,18 @@ from __future__ import annotations
 
 import base64
 import functools
+import importlib
 import json
 import re
 import warnings
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from .. import netguard
 from ..errors import StreamingNotRecordedWarning, StreamingReplayError
+from ..hosts import default_port
 from ..recorder import active_session
 from .base import Adapter, RefCountedPatch
 
@@ -294,19 +303,27 @@ def _extract_boundary(content_type: str) -> str | None:
 
 
 # --------------------------------------------------------------------------- #
-# httpx
+# httpx / httpx2
 # --------------------------------------------------------------------------- #
+
+# Marks a ``send`` AgentTape already wrapped, so two adapters that resolve to the
+# same classes (``httpx2.alias_httpx()`` makes ``import httpx`` return ``httpx2``)
+# do not wrap them twice.
+_PATCHED_MARK = "__agenttape_patched__"
 
 
 class HttpxAdapter(Adapter):
+    """Patch ``Client.send`` / ``AsyncClient.send`` of an httpx-shaped package."""
+
     name = "httpx"
+    module_name = "httpx"
 
     def __init__(self) -> None:
         self._patch = RefCountedPatch()
 
     def available(self) -> bool:
         try:
-            import httpx  # noqa: F401
+            importlib.import_module(self.module_name)
         except Exception:
             return False
         return True
@@ -318,21 +335,27 @@ class HttpxAdapter(Adapter):
         self._patch.release()
 
     def _do_install(self) -> list[Callable[[], None]]:
-        import httpx
+        httpx = importlib.import_module(self.module_name)
 
         restores: list[Callable[[], None]] = []
         orig_sync = httpx.Client.send
         orig_async = httpx.AsyncClient.send
+        if getattr(orig_sync, _PATCHED_MARK, False):
+            return restores
 
         @functools.wraps(orig_sync)
         def sync_send(client: Any, request: Any, **kwargs: Any) -> Any:
             session = active_session()
             if session is None:
                 return orig_sync(client, request, **kwargs)
+            if _httpx_ignored(session, request.url):
+                with netguard.allowing():
+                    return orig_sync(client, request, **kwargs)
             boundary = _httpx_boundary(request.url)
             if kwargs.get("stream"):
                 _guard_http_stream(session, boundary)
-                return orig_sync(client, request, **kwargs)
+                with netguard.allowing():
+                    return orig_sync(client, request, **kwargs)
             req = _httpx_request(request)
 
             def executor() -> Any:
@@ -348,10 +371,14 @@ class HttpxAdapter(Adapter):
             session = active_session()
             if session is None:
                 return await orig_async(client, request, **kwargs)
+            if _httpx_ignored(session, request.url):
+                with netguard.allowing():
+                    return await orig_async(client, request, **kwargs)
             boundary = _httpx_boundary(request.url)
             if kwargs.get("stream"):
                 _guard_http_stream(session, boundary)
-                return await orig_async(client, request, **kwargs)
+                with netguard.allowing():
+                    return await orig_async(client, request, **kwargs)
             req = _httpx_request(request)
 
             async def executor() -> Any:
@@ -364,11 +391,29 @@ class HttpxAdapter(Adapter):
             )
             return _httpx_build(httpx, recorded, request)
 
-        httpx.Client.send = sync_send  # type: ignore[method-assign]
-        httpx.AsyncClient.send = async_send  # type: ignore[method-assign]
+        setattr(sync_send, _PATCHED_MARK, True)
+        setattr(async_send, _PATCHED_MARK, True)
+        httpx.Client.send = sync_send
+        httpx.AsyncClient.send = async_send
         restores.append(lambda: setattr(httpx.Client, "send", orig_sync))
         restores.append(lambda: setattr(httpx.AsyncClient, "send", orig_async))
         return restores
+
+
+class Httpx2Adapter(HttpxAdapter):
+    """The same patch for ``httpx2``, httpx's successor package.
+
+    It is a separate distribution with the same client API, and SDKs are moving to
+    it (the OpenAI SDK's default transport from 3.x). Without this, their calls
+    would bypass the raw-HTTP fallback altogether — unrecorded, and live in replay.
+    """
+
+    name = "httpx2"
+    module_name = "httpx2"
+
+
+def _httpx_ignored(session: Any, url: Any) -> bool:
+    return bool(session.ignores_host(url.host, url.port or default_port(url.scheme)))
 
 
 def _httpx_request_body(request: Any) -> bytes:
@@ -468,6 +513,9 @@ class RequestsAdapter(Adapter):
             session = active_session()
             if session is None:
                 return orig_send(adapter, request, **kwargs)
+            if url_ignored(session, request.url):
+                with netguard.allowing():
+                    return orig_send(adapter, request, **kwargs)
             req = _requests_request(request)
             boundary = _host_of(request.url)
 
@@ -571,11 +619,20 @@ def _httpx_boundary(url: Any) -> str:
 
 def _host_of(url: str) -> str:
     try:
-        from urllib.parse import urlsplit
-
         parts = urlsplit(url)
         host = parts.hostname or "http"
         scheme = parts.scheme or "http"
         return f"{scheme}://{host}:{parts.port}" if parts.port else f"{scheme}://{host}"
     except Exception:  # pragma: no cover
         return "http"
+
+
+def url_ignored(session: Any, url: str) -> bool:
+    """True if ``url``'s host is in the session's ``ignore_hosts``."""
+
+    try:
+        parts = urlsplit(url)
+        port = parts.port or default_port(parts.scheme)
+    except ValueError:
+        return False
+    return bool(session.ignores_host(parts.hostname, port))

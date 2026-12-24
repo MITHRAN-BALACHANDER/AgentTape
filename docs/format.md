@@ -126,7 +126,7 @@ The shape of `request`/`response` depends on `kind`.
 
 === "http"
 
-    Captured by the raw httpx/requests fallback. Bodies are structured (`json`/`form`/`text`/`body_b64`); secret and volatile headers are dropped.
+    Captured by the raw HTTP fallback (`httpx`, `httpx2`, `requests`, `urllib3`, `aiohttp`). Bodies are structured (`json`/`form`/`text`/`body_b64`); secret and volatile headers are dropped.
 
     ```yaml
     - kind: http

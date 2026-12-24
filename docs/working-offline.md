@@ -94,10 +94,46 @@ Offline is the easiest place to test failure handling — just edit the cassette
 
 ---
 
+## Strict mode: `block_network`
+
+Replay fails closed for everything AgentTape intercepts: [tools](tools.md) you wrapped, SDKs with an adapter, and any request through `httpx`, `httpx2`, `requests`, `urllib3` or `aiohttp`. But code can reach the network in ways no adapter sees — a database driver, a raw socket, the standard library's `urllib.request`. In replay those would still go out.
+
+`block_network` closes that gap. While it is on, any outbound TCP connection made during a replay that isn't accounted for raises `NetworkBlockedError` before a byte leaves the machine:
+
+```toml title="agenttape.toml"
+block_network = true
+```
+
+```python
+with agenttape.use_cassette("checkout", mode="none", block_network=True):
+    run_agent()   # anything that tries to connect, and isn't on the tape, raises
+```
+
+A connection is let through when:
+
+- the session is **recording** (`record`, `all`, `new_episodes`, or `once` with no cassette yet) — real calls are the whole point;
+- it is made by a boundary you marked [`live`](mixed-replay.md), while that boundary runs;
+- its host is in [`ignore_hosts`](recording-apis.md#leaving-a-host-alone-ignore_hosts).
+
+So a test that replays the LLM but talks to a real local Postgres just lists it:
+
+```toml title="agenttape.toml"
+block_network = true
+ignore_hosts = ["localhost:5432"]
+```
+
+!!! note "Why it is opt-in"
+    Plenty of replay tests legitimately talk to something local — a database, a cache, a server the test itself started. Blocking those by default would break them, so you choose it, and allow what you need.
+
+!!! warning "Defence in depth, not a sandbox"
+    The guard watches Python sockets: TCP over IPv4/IPv6. That covers the standard library and everything built on it. It can't see connections made in C beneath the socket module (gRPC's core, `uvloop`, some database drivers), and it deliberately leaves Unix-domain and datagram sockets alone (local IPC, DNS, statsd). For those, the reliable answer is still [`@agenttape.tool`](tools.md): a replayed tool never runs at all.
+
+---
+
 ## FAQ
 
 ??? question "Can CI run fully offline?"
-    Yes — that's the recommended setup. Commit cassettes, run `pytest` (mode `none`), and CI needs no API keys and no network. See [Testing AI Apps](testing-ai-apps.md#a-realistic-ci-setup).
+    Yes — that's the recommended setup. Commit cassettes, run `pytest` (mode `none`), and CI needs no API keys and no network. See [Testing AI Apps](testing-ai-apps.md#a-realistic-ci-setup). Add `block_network = true` to have CI *prove* it: a stray connection fails the test instead of passing unnoticed.
 
 ??? question "I edited a request field and now replay fails — why?"
     Editing a **request** changes its match key, so it no longer matches your code's call. Edit **responses** and **errors** to simulate behavior; only change requests if you also change the code that makes them. See the [editing guidelines](format.md#editing-guidelines).
@@ -110,5 +146,6 @@ Offline is the easiest place to test failure handling — just edit the cassette
 - Iterate on the code around your agent without re-hitting the model.
 - Simulate failures by editing a response status or injecting an `error` block.
 - New, unrecorded calls still need a one-time online recording.
+- `block_network` turns "should be offline" into "is offline": a connection no adapter intercepted raises `NetworkBlockedError`.
 
 [Next: Debugging →](debugging.md){ .md-button .md-button--primary }

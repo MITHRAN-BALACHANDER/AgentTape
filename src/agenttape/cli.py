@@ -312,6 +312,14 @@ ignore_volatile_fields = ["timestamp", "request_id", "x-request-id", "date", "no
 # Optionally pin a model for replay-with-different-model experiments.
 # model_override = "gpt-5.5"
 
+# Hosts AgentTape leaves alone: never recorded, never matched, never blocked.
+# For traffic that is not part of the agent's behaviour (telemetry, a local DB).
+# ignore_hosts = ["telemetry.example.com", "localhost:5432"]
+
+# Strict mode: during replay, refuse any outbound connection that no adapter
+# intercepted (raises NetworkBlockedError instead of reaching the network).
+# block_network = true
+
 [redact]
 # Extra field names whose values are fully redacted (case-insensitive).
 denylist = []

@@ -20,6 +20,7 @@ import warnings
 from collections.abc import Callable
 from typing import Any
 
+from .. import netguard
 from .._box import box
 from ..errors import StreamingNotRecordedWarning, StreamingReplayError
 from ..recorder import active_session
@@ -140,7 +141,8 @@ def _route(
         return orig(self_obj, *args, **kwargs)
     if kwargs.get("stream"):
         _guard_stream(session)
-        return orig(self_obj, *args, **kwargs)
+        with netguard.allowing():
+            return orig(self_obj, *args, **kwargs)
     kwargs = _apply_model_override(session, kwargs)
     session.set_meta(framework="openai", model=kwargs.get("model"))
     request = _build_request(kind, kwargs)
@@ -168,7 +170,8 @@ async def _aroute(
         return await orig(self_obj, *args, **kwargs)
     if kwargs.get("stream"):
         _guard_stream(session)
-        return await orig(self_obj, *args, **kwargs)
+        with netguard.allowing():
+            return await orig(self_obj, *args, **kwargs)
     kwargs = _apply_model_override(session, kwargs)
     session.set_meta(framework="openai", model=kwargs.get("model"))
     request = _build_request(kind, kwargs)
