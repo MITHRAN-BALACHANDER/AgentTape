@@ -116,7 +116,7 @@ AgentTape doesn't only record LLM calls. It records every **boundary** your agen
 
 -   :material-web: __Raw HTTP__
 
-    Any `httpx` or `requests` call, even to services AgentTape has no dedicated adapter for.
+    Any `httpx`, `requests`, `urllib3` or `aiohttp` call, even to services AgentTape has no dedicated adapter for.
 
 -   :material-database-search: __Retrieval & memory__
 

@@ -18,7 +18,8 @@ All names are importable directly from the top level: `agenttape.use_cassette`, 
 agenttape.use_cassette(name, *, mode=None, live=None, frozen=None,
                        matchers=None, freeze=None, record=False,
                        config=None, cassette_dir=None, format=None,
-                       tags=None) -> Session
+                       tags=None, ignore_hosts=None,
+                       block_network=None) -> Session
 ```
 
 The primary entry point. Returns a `Session` you use as a (sync or async) context manager.
@@ -36,6 +37,8 @@ The primary entry point. Returns a `Session` you use as a (sync or async) contex
 | `cassette_dir` | `str \| Path` | config `cassette_dir` | Where to read/write the cassette |
 | `format` | `str` | config `format` (`yaml`) | `yaml` or `json` |
 | `tags` | `list[str]` | `None` | Labels stored in `meta.tags` |
+| `ignore_hosts` | `list[str]` | config `ignore_hosts` | Hosts to leave alone: never recorded, matched or blocked ([Recording APIs](recording-apis.md#leaving-a-host-alone-ignore_hosts)) |
+| `block_network` | `bool` | config `block_network` (`False`) | Strict mode: raise on any connection a replay didn't account for ([Working Offline](working-offline.md#strict-mode-block_network)) |
 
 ```python
 import agenttape
@@ -249,7 +252,7 @@ The plugin registers automatically. Full guide: [Testing AI Apps](testing-ai-app
 @pytest.mark.agenttape(cassette=None, **opts)
 ```
 
-Binds a test to a cassette. If `cassette` is omitted, the name is derived from the test node. Supported `opts`: `mode`, `live`, `frozen`, `matchers`, `freeze`, `format`.
+Binds a test to a cassette. If `cassette` is omitted, the name is derived from the test node. Supported `opts`: `mode`, `live`, `frozen`, `matchers`, `freeze`, `format`, `ignore_hosts`, `block_network`.
 
 ### Fixture: `agenttape_cassette`
 
@@ -296,7 +299,8 @@ All inherit from `agenttape.AgentTapeError`.
 | `CassetteCorruptError` | A cassette can't be parsed or violates the schema |
 | `SchemaVersionError` | A cassette uses an unsupported schema version |
 | `ConfigError` | `agenttape.toml` is invalid (bad mode, bad format, …) |
-| `StreamingReplayError` | A `stream=True` LLM call was made during offline replay |
+| `StreamingReplayError` | A streaming call (`stream=True`, a WebSocket) was made during offline replay |
+| `NetworkBlockedError` | With `block_network` on, a connection no adapter intercepted was attempted during replay. Not an `OSError`, so client libraries don't retry or swallow it. |
 
 ```python
 import agenttape

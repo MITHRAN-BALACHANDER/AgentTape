@@ -210,3 +210,62 @@ def test_json_format(cassette_dir: Path) -> None:
     assert (cassette_dir / "j.json").exists()
     with use_cassette("j", mode="none", format="json", cassette_dir=cassette_dir):
         assert t(5) == 5
+
+
+def test_unrecorded_result_is_returned_but_not_recorded(cassette_dir: Path) -> None:
+    """An executor can hand back a value AgentTape cannot capture (an open stream)."""
+
+    import asyncio
+
+    from agenttape.engine import Unrecorded
+
+    stream = object()
+
+    async def async_executor() -> Unrecorded:
+        return Unrecorded(stream)
+
+    with use_cassette("u", mode="record", cassette_dir=cassette_dir) as session:
+        engine = session.engine
+        assert engine.intercept("http", {"n": 1}, executor=lambda: Unrecorded(stream)) is stream
+        assert asyncio.run(engine.aintercept("http", {"n": 2}, executor=async_executor)) is stream
+        assert engine.intercept("http", {"n": 3}, executor=lambda: Unrecorded()) is None
+        # Nested inside a boundary that is executing for real, it is unwrapped too.
+        nested = engine.intercept(
+            "tool",
+            {"name": "outer"},
+            executor=lambda: engine.intercept("http", {"n": 4}, executor=lambda: Unrecorded("x")),
+        )
+        assert nested == "x"
+
+        async def nested_async() -> str:
+            async def inner() -> Unrecorded:
+                return Unrecorded("y")
+
+            return str(await engine.aintercept("http", {"n": 5}, executor=inner))
+
+        assert (
+            asyncio.run(engine.aintercept("tool", {"name": "aouter"}, executor=nested_async)) == "y"
+        )
+        # Only the two outer tools were recorded; every Unrecorded call left no trace.
+        assert [i.kind for i in engine.executed] == ["tool", "tool"]
+
+
+def test_engine_reports_nesting_and_replay_only(cassette_dir: Path) -> None:
+    with use_cassette("n", mode="record", cassette_dir=cassette_dir) as session:
+        engine = session.engine
+        assert engine.nested() is False
+        assert engine.intercept("tool", {"name": "t"}, executor=engine.nested) is True
+        assert engine.nested() is False
+        assert engine.replay_only() is False  # it records
+
+    assert use_cassette("n", mode="none", cassette_dir=cassette_dir).engine.replay_only() is True
+    live = use_cassette("n", mode="none", cassette_dir=cassette_dir, live={"llm"})
+    assert live.engine.replay_only() is False  # a live boundary may execute
+    frozen = use_cassette("n", mode="none", cassette_dir=cassette_dir, frozen={"tool"})
+    assert frozen.engine.replay_only() is False  # everything else is live
+    once = use_cassette("n", mode="once", cassette_dir=cassette_dir)
+    assert once.engine.replay_only() is True  # the cassette exists: replay
+    assert (
+        use_cassette("n", mode="new_episodes", cassette_dir=cassette_dir).engine.replay_only()
+        is False
+    )

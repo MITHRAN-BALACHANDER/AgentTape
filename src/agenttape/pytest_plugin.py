@@ -142,7 +142,7 @@ def _make_session(request: Any) -> Session | None:
     mode = _resolve_mode(request.config, marker.kwargs)
     config = Config.load()
     kwargs: dict[str, Any] = {"mode": mode, "config": config}
-    for key in ("live", "frozen", "matchers", "freeze", "format"):
+    for key in ("live", "frozen", "matchers", "freeze", "format", "ignore_hosts", "block_network"):
         if key in marker.kwargs:
             kwargs[key] = marker.kwargs[key]
     return Session(name, **kwargs)

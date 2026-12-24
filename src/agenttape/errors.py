@@ -44,6 +44,39 @@ class StreamingReplayError(AgentTapeError):
     """
 
 
+class NetworkBlockedError(AgentTapeError):
+    """Raised by the strict network guard (``block_network``) for a leaked connection.
+
+    An outbound TCP connection was attempted while a session was replaying, outside
+    any boundary that was meant to run for real — i.e. something AgentTape has no
+    adapter for was about to reach the network. Deliberately *not* an ``OSError``:
+    client libraries retry or swallow those, and a leak must fail loudly instead.
+    """
+
+    def __init__(self, host: str, port: int | None, *, names: tuple[str, ...] = ()) -> None:
+        self.host = host
+        self.port = port
+        self.names = names
+        target = f"{host}:{port}" if port is not None else host
+        known = [n for n in names if n != host]
+        if known:
+            target = f"{', '.join(known)} ({target})"
+        super().__init__(
+            f"Blocked an outbound connection to {target} during replay "
+            f"(block_network is on).\n"
+            f"Nothing recorded covers it, and no AgentTape adapter intercepted the "
+            f"call, so it would have reached the real network.\n"
+            f"How to fix:\n"
+            f"  * Wrap the function that makes this call with @agenttape.tool (or "
+            f"@retrieval / @memory_read / @memory_write) and re-record, so it is "
+            f"served from the cassette.\n"
+            f"  * If this traffic is not part of the agent's behaviour (telemetry, a "
+            f"local database), add the host to ignore_hosts in agenttape.toml.\n"
+            f"  * To run it for real during replay, put its boundary in the live={{...}} "
+            f"set of use_cassette()."
+        )
+
+
 class FieldDiff:
     """A single field-level difference between an incoming and a recorded request."""
 
@@ -129,6 +162,11 @@ class UnmatchedInteractionError(AgentTapeError):
             "  * To run this boundary for real during replay, add it to the "
             "live={...} set of use_cassette()."
         )
+        if self.kind == "http":
+            lines.append(
+                "  * If this traffic is not part of the agent's behaviour (telemetry, "
+                "a local service), add its host to ignore_hosts in agenttape.toml."
+            )
         return "\n".join(lines)
 
 

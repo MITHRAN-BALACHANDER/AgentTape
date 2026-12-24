@@ -22,6 +22,8 @@ assets_threshold_bytes = 4096
 format = "yaml"
 env_snapshot = ["MODEL_TIER", "FEATURE_FLAGS"]
 # model_override = "gpt-5.5"
+ignore_hosts = ["telemetry.example.com", "localhost:5432"]
+block_network = true
 
 [redact]
 denylist = ["x-internal-token"]
@@ -92,6 +94,21 @@ The built-in default list:
 
 ---
 
+## Network keys
+
+### `ignore_hosts`
+- **Type:** `list[str]` · **Default:** `[]`
+- Hosts AgentTape leaves alone: the HTTP adapters pass their requests straight through — never recorded, never matched — and `block_network` lets their connections out. For traffic that isn't part of the agent's behaviour (telemetry, a local database).
+- Each entry is a host name or IP, optionally with a port: `api.example.com` (any port), `*.example.com` (wildcard; doesn't match the bare domain), `localhost:5432` (that port only), `[::1]:8080` (IPv6 needs brackets with a port). Matching is case-insensitive. Anything but a list raises `ConfigError`.
+- See [Recording APIs](recording-apis.md#leaving-a-host-alone-ignore_hosts).
+
+### `block_network`
+- **Type:** `bool` · **Default:** `false`
+- Strict mode. During replay, any outbound TCP connection that no adapter intercepted — and that isn't made by a `live` boundary or to an ignored host — raises `NetworkBlockedError` instead of reaching the network. Has no effect while recording.
+- See [Working Offline](working-offline.md#strict-mode-block_network) for exactly what it can and can't see.
+
+---
+
 ## Redaction: the `[redact]` table
 
 These keys **add to** AgentTape's built-in redaction (denylisted keys + secret-pattern regexes + emails). See [Redaction](redaction.md).
@@ -128,6 +145,7 @@ enabled = true
 - Top-level: `cassette_dir`, `default_mode`, `default_matchers`, `format`, `assets_threshold_bytes`, `model_override`.
 - Determinism: `freeze`, `env_snapshot`.
 - Matching: `ignore_volatile_fields` (replaces the default list when set).
+- Network: `ignore_hosts` (hosts left alone), `block_network` (strict replay).
 - `[redact]`: `denylist`, `regexes`, `redact_emails`, `placeholder`, `enabled` — additive to the built-ins.
 
 [Next: Cassette Format →](format.md){ .md-button .md-button--primary }

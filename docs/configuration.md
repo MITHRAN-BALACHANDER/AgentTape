@@ -76,6 +76,12 @@ Non-deterministic subsystems to pin. **Default:** `["clock", "uuid", "random"]`.
 ### `env_snapshot`
 Environment variables to record. If they change on replay, AgentTape warns. **Default:** `[]`.
 
+### `ignore_hosts`
+Hosts AgentTape leaves alone — never recorded, never matched. Use it for telemetry and other traffic that isn't part of the agent's behaviour. **Default:** `[]`. See [Recording APIs](recording-apis.md#leaving-a-host-alone-ignore_hosts).
+
+### `block_network`
+Strict mode: during replay, raise on any connection no adapter intercepted, instead of letting it reach the network. **Default:** `false`. See [Working Offline](working-offline.md#strict-mode-block_network).
+
 ### `[redact]`
 Rules for scrubbing secrets before a cassette is written. Redaction is **on by default** with a built-in denylist and secret-pattern set; these keys *add* to it. See [Redaction](redaction.md).
 
@@ -109,7 +115,7 @@ This page covers the common settings. For every key, its type, and its default, 
 
 - Configuration is optional; everything has a default.
 - Drop `agenttape.toml` at your project root (use `agenttape init` to scaffold it).
-- Common keys: `cassette_dir`, `default_mode`, `freeze`, `env_snapshot`, `[redact]`.
+- Common keys: `cassette_dir`, `default_mode`, `freeze`, `env_snapshot`, `ignore_hosts`, `block_network`, `[redact]`.
 - Per-call arguments always override the file.
 
 [Next: Cassettes →](cassettes.md){ .md-button .md-button--primary }

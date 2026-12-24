@@ -47,13 +47,13 @@ AgentTape ships **adapters** that automatically intercept popular libraries, and
 | --- | --- | --- |
 | OpenAI adapter | `pip install "agenttape[openai]"` | Auto-intercept the `openai` SDK |
 | Robust YAML | `pip install "agenttape[yaml]"` | PyYAML (C-accelerated parsing for large cassettes) |
-| Everything | `pip install "agenttape[all]"` | All built-in adapters (OpenAI, `httpx` / `requests`, LangGraph) + enhancements (PyYAML, NumPy freezing) |
+| Everything | `pip install "agenttape[all]"` | All built-in adapters (OpenAI, LangGraph and the HTTP clients) + enhancements (PyYAML, NumPy freezing) |
 
 !!! note "Adapters intercept; they don't require code changes"
     With `agenttape[openai]` installed, the OpenAI client is intercepted automatically inside any `use_cassette` block. You don't import or configure the adapter — it activates itself when the session starts. See [Recording APIs](recording-apis.md).
 
 !!! tip "raw HTTP works without any extra"
-    The `httpx` and `requests` fallback adapters are always on whenever those libraries are importable. Any SDK built on them is captured even without a dedicated adapter — see [Recording APIs](recording-apis.md).
+    The raw HTTP fallback adapters (`httpx`, `httpx2`, `requests`, `urllib3`, `aiohttp`) are always on whenever those libraries are importable. Any SDK built on them is captured even without a dedicated adapter — see [Recording APIs](recording-apis.md). The `http`, `aiohttp` and `httpx2` extras only exist to install those clients for you.
 
 ---
 

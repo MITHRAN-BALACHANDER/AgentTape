@@ -36,6 +36,10 @@ class Config:
     model_override: str | None = None
     format: str = "yaml"
     env_snapshot: tuple[str, ...] = ()
+    # Hosts AgentTape leaves alone: never recorded, never matched, never blocked.
+    ignore_hosts: tuple[str, ...] = ()
+    # Strict mode: refuse any outbound connection a replay would not have made.
+    block_network: bool = False
     redact: RedactionConfig = field(default_factory=RedactionConfig)
     source_path: Path | None = None
 
@@ -95,6 +99,19 @@ class Config:
             cfg.format = fmt
         if "env_snapshot" in data:
             cfg.env_snapshot = tuple(str(v) for v in data["env_snapshot"])
+        if "ignore_hosts" in data:
+            hosts = data["ignore_hosts"]
+            if isinstance(hosts, str) or not isinstance(hosts, (list, tuple)):
+                raise ConfigError(
+                    f"ignore_hosts={hosts!r} must be a list of host patterns, "
+                    f'e.g. ["telemetry.example.com", "localhost:5432"].'
+                )
+            cfg.ignore_hosts = tuple(str(v) for v in hosts)
+        if "block_network" in data:
+            block = data["block_network"]
+            if not isinstance(block, bool):
+                raise ConfigError(f"block_network={block!r} must be true or false.")
+            cfg.block_network = block
 
         redact_data = data.get("redact")
         if isinstance(redact_data, dict):

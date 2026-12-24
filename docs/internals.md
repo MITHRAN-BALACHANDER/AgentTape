@@ -63,7 +63,7 @@ A **ContextVar-based active-session stack** (`active_session()`) lets adapters a
 
 Subtleties worth knowing:
 
-- **Re-entrancy depth** (a `ContextVar`): while an executor runs we're "inside" a boundary, so a nested interception (e.g. the httpx fallback firing during an OpenAI call the OpenAI adapter already wrapped) passes through instead of double-recording. The outermost boundary is captured. It's a ContextVar so concurrent async tasks each carry independent depth.
+- **Re-entrancy depth** (a `ContextVar`): while an executor runs we're "inside" a boundary, so a nested interception (e.g. the httpx fallback firing during an OpenAI call the OpenAI adapter already wrapped, or urllib3 underneath `requests`) passes through instead of double-recording. The outermost boundary is captured. It's a ContextVar so concurrent async tasks each carry independent depth.
 - **`build_output()`** decides what's persisted per mode: `new_episodes` merges recorded + executed; `record`/`all`/`once` write only what executed; `none` with a live boundary writes the full served timeline (the *derived* cassette).
 - **`UnmatchedInteractionError`** is built with the closest recorded request and field-level diffs for a precise message.
 
@@ -102,7 +102,7 @@ Redaction runs **before** anything is written, so secrets never touch the filesy
 
 A change usually belongs to exactly one of these — know which:
 
-1. **Transport adapters** (`adapters/`) — patch a library's client; the only mechanism that can *replay* a substituted response. OpenAI, httpx/requests fallback, LangGraph.
+1. **Transport adapters** (`adapters/`) — patch a library's client; the only mechanism that can *replay* a substituted response. OpenAI, LangGraph, and the raw-HTTP layer (`httpx`, `httpx2`, `requests`, `urllib3`, `aiohttp`) that makes un-adapted calls fail closed in replay.
 2. **Boundary decorators** (`boundaries.py`) — `@tool`/`@retrieval`/`@memory_*` and low-level `record_call`. The "almost-no-code" way to make any function a recorded boundary.
 3. **`AgentTape` callback** (`callbacks.py`) — a duck-typed listener for frameworks that expose hooks (LangChain, LlamaIndex). Observational/record-only — it can't substitute a return value, so deterministic replay still relies on the transport adapters.
 

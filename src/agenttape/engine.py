@@ -27,6 +27,22 @@ from .schema import Cassette, Interaction
 Executor = Callable[[], Any]
 
 
+class Unrecorded:
+    """Wrap an executor's return value to hand it back without recording it.
+
+    For a call that turns out, only once it is running, to be something AgentTape
+    cannot capture deterministically (an open-ended event stream, say). The boundary
+    has already executed for real by then, so the value is returned as-is and nothing
+    is added to the cassette. The engine only ever runs an executor when the boundary
+    is allowed to execute, so this cannot smuggle a real call into a replay.
+    """
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any = None) -> None:
+        self.value = value
+
+
 @dataclass
 class _RecordedSlot:
     interaction: Interaction
@@ -127,7 +143,7 @@ class Engine:
         boundary = boundary or kind
         if self._depth.get() > 0:
             # Nested inside *this* logical call's real execution: pass through.
-            return executor() if executor is not None else None
+            return _unwrap(executor()) if executor is not None else None
         live = self._is_live(kind, boundary)
         match_key = self._key_for(request)
 
@@ -170,7 +186,7 @@ class Engine:
 
         boundary = boundary or kind
         if self._depth.get() > 0:
-            return await executor() if executor is not None else None
+            return _unwrap(await executor()) if executor is not None else None
         live = self._is_live(kind, boundary)
         match_key = self._key_for(request)
 
@@ -229,6 +245,8 @@ class Engine:
             raise
         finally:
             self._depth.reset(token)
+        if isinstance(response, Unrecorded):
+            return response.value
         latency = (time.perf_counter() - start) * 1000.0
         if usage is None and usage_extractor is not None:
             usage = _safe_usage(usage_extractor, response)
@@ -363,6 +381,8 @@ class Engine:
             raise
         finally:
             self._depth.reset(token)
+        if isinstance(response, Unrecorded):
+            return response.value
         latency = (time.perf_counter() - start) * 1000.0
         if usage is None and usage_extractor is not None:
             usage = _safe_usage(usage_extractor, response)
@@ -398,6 +418,25 @@ class Engine:
 
         boundary = boundary or kind
         return self._is_live(kind, boundary) or self.flags.record_new
+
+    def nested(self) -> bool:
+        """True while a boundary is executing for real in this task / thread.
+
+        Adapters use it to stay out of the way of a call the outer boundary already
+        owns, and the network guard uses it to tell a live boundary's own connection
+        from a leak.
+        """
+
+        return self._depth.get() > 0
+
+    def replay_only(self) -> bool:
+        """True if this session can never run a boundary for real.
+
+        That is: it records nothing new and has no live boundaries, so any outbound
+        connection made while it is active is by definition a leak.
+        """
+
+        return not self.flags.record_new and self.live is None and self.frozen is None
 
     # -- replay reconstruction -------------------------------------------- #
 
@@ -450,6 +489,10 @@ class Engine:
 
 def _token_match(kind: str, boundary: str, tokens: set[str]) -> bool:
     return "*" in tokens or boundary in tokens or kind in tokens
+
+
+def _unwrap(value: Any) -> Any:
+    return value.value if isinstance(value, Unrecorded) else value
 
 
 def _reindex(interactions: list[Interaction]) -> list[Interaction]:
