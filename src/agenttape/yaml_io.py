@@ -44,7 +44,20 @@ def using_pyyaml() -> bool:
 # Emitter
 # --------------------------------------------------------------------------- #
 
-_PLAIN_SAFE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9 _./@+-]*$")
+# ``\Z`` rather than ``$`` (which also matches before a trailing newline), and no
+# trailing space: a plain scalar's surrounding whitespace is not part of its value, so
+# every parser strips it.
+_PLAIN_SAFE_RE = re.compile(r"\A[A-Za-z0-9_](?:[A-Za-z0-9 _./@+-]*[A-Za-z0-9_./@+-])?\Z")
+# Characters a YAML stream cannot carry verbatim, or that a reader rewrites on the way
+# back in: the C0 controls other than tab and newline (a bare CR is a line break to
+# YAML, so it comes back as a space or splits the line), DEL, the C1 block (NEL is a
+# line break too, as are the Unicode line / paragraph separators), lone surrogates
+# (not encodable as UTF-8 at all, so writing the cassette would fail) and the two
+# non-characters. PyYAML refuses to read most of them, while the stdlib parser accepts
+# them — the same cassette would load or not depending on what is installed. A string
+# containing any of them is emitted as a double-quoted scalar with escapes: the one
+# style that round-trips them everywhere.
+_UNSAFE_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff\ufffe\uffff]")
 # Strings that *look* like another YAML type must be quoted to stay strings.
 # This must be a superset of every implicit resolver the *loader* applies — in
 # particular PyYAML's YAML-1.1 resolvers for ISO dates/datetimes, sexagesimal
@@ -55,7 +68,8 @@ _AMBIGUOUS_RE = re.compile(
     r"^(?:true|false|yes|no|on|off|null|~|none"
     r"|[+-]?\d[\d_]*"  # ints (incl. YAML 1.1 underscore grouping)
     r"|[+-]?\d*\.\d+(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+"  # floats
-    r"|[+-]?0x[0-9A-Fa-f]+|[+-]?0o?[0-7]+"  # hex / octal
+    r"|[+-]?\d[\d_]*\.[\d_]*(?:[eE][+-]?\d+)?"  # floats with a bare / grouped fraction
+    r"|[+-]?0x[0-9A-Fa-f_]+|[+-]?0o?[0-7]+|[+-]?0b[01_]+"  # hex / octal / binary
     r"|\d{4}-\d\d?-\d\d?(?:[Tt ][0-9:.+\-Zz ]*)?"  # ISO date / datetime
     r"|[+-]?\d[\d_]*(?::[0-5]?\d)+(?:\.\d+)?"  # sexagesimal int/float
     r"|\.nan|\.inf|[+-]?\.inf)$",
@@ -163,7 +177,7 @@ def _use_block(value: str) -> str | bool:
     always reversible.
     """
 
-    if "\n" not in value or "\r" in value:
+    if "\n" not in value or _UNSAFE_RE.search(value):
         return False
     if value.endswith("\n\n") or value.startswith("\n"):
         return False
@@ -199,7 +213,7 @@ def _quote_double(text: str) -> str:
             out.append("\\t")
         elif ch == "\r":
             out.append("\\r")
-        elif ord(ch) < 0x20:
+        elif ord(ch) < 0x20 or _UNSAFE_RE.match(ch):
             out.append(f"\\u{ord(ch):04x}")
         else:
             out.append(ch)
@@ -217,6 +231,10 @@ def _emit_block_scalar(value: str, indent: int, lines: list[str]) -> None:
 def _scalar_key(key: str) -> str:
     if _PLAIN_SAFE_RE.match(key) and not _AMBIGUOUS_RE.match(key):
         return key
+    # A key is always a single line: one that contains a line break (or a character
+    # YAML cannot carry) needs the escaped, double-quoted form.
+    if "\n" in key or _UNSAFE_RE.search(key):
+        return _quote_double(key)
     return _quote(key)
 
 
@@ -242,6 +260,8 @@ def _scalar(value: Any) -> str:
         return "''"
     if _PLAIN_SAFE_RE.match(text) and not _AMBIGUOUS_RE.match(text):
         return text
+    if _UNSAFE_RE.search(text):
+        return _quote_double(text)
     return _quote(text)
 
 
@@ -397,7 +417,10 @@ class _StdlibParser:
     ) -> tuple[Any, int]:
         block = _detect_block_scalar(rest)
         if block is not None:
-            value, idx = self._read_block_scalar(idx + 1, content_indent, block)
+            # The block's lines are indented relative to the *dash*, not to where the
+            # indicator sits: measuring from the latter made every line look like it
+            # had already left the block, so the string came back empty.
+            value, idx = self._read_block_scalar(idx + 1, dash_indent, block)
             return value, idx
         if rest == "-" or rest.startswith("- "):
             # Nested sequence introduced inline after the dash ("- - 1").
@@ -459,7 +482,7 @@ class _StdlibParser:
         raw: list[str] = []
         while idx < self._n:
             line = self._lines[idx]
-            if line.strip() == "":
+            if _is_blank(line):
                 raw.append("")  # blank line: newline only, indentation irrelevant
                 idx += 1
                 continue
@@ -471,11 +494,11 @@ class _StdlibParser:
         # The block's indentation is the *least*-indented non-blank line, so any extra
         # leading spaces on other lines are preserved as content (a first line that is
         # more-indented than the rest must not over-strip the others).
-        non_blank = [ln for ln in raw if ln.strip() != ""]
+        non_blank = [ln for ln in raw if not _is_blank(ln)]
         block_indent = min(
             (len(ln) - len(ln.lstrip(" ")) for ln in non_blank), default=parent_indent + 1
         )
-        collected = [ln[block_indent:] if ln.strip() != "" else "" for ln in raw]
+        collected = [ln[block_indent:] if not _is_blank(ln) else "" for ln in raw]
         # Trailing blank lines belong to the next node unless chomping keeps them.
         if chomp != "keep":
             while collected and collected[-1] == "":
@@ -492,6 +515,16 @@ class _StdlibParser:
 # --------------------------------------------------------------------------- #
 
 
+def _is_blank(line: str) -> bool:
+    """True if ``line`` is empty or only YAML whitespace (spaces and tabs).
+
+    Deliberately not ``str.strip()``: that also removes Unicode spaces (no-break,
+    ideographic, thin …), which are ordinary content inside a block scalar.
+    """
+
+    return line.strip(" \t") == ""
+
+
 def _split_key(stripped: str) -> tuple[str, bool, str]:
     """Split ``key: value`` honouring quoted keys. Returns (key, found, value)."""
 
@@ -501,6 +534,12 @@ def _split_key(stripped: str) -> tuple[str, bool, str]:
         buf: list[str] = []
         while i < len(stripped):
             ch = stripped[i]
+            if quote == '"' and ch == "\\" and i + 1 < len(stripped):
+                # An escape: keep both characters so an escaped quote cannot end the
+                # key, and decode the whole key once it is complete.
+                buf.append(stripped[i : i + 2])
+                i += 2
+                continue
             if ch == quote:
                 if quote == "'" and i + 1 < len(stripped) and stripped[i + 1] == "'":
                     buf.append("'")
@@ -510,6 +549,8 @@ def _split_key(stripped: str) -> tuple[str, bool, str]:
             buf.append(ch)
             i += 1
         key = "".join(buf)
+        if quote == '"':
+            key = _decode_escapes(key)
         rest = stripped[i + 1 :].lstrip()
         if rest.startswith(":"):
             return key, True, rest[1:]
@@ -606,9 +647,13 @@ def _parse_scalar(token: str) -> Any:
 
 def _strip_inline_comment(token: str) -> str:
     # Remove a trailing " #..." comment that is not inside quotes.
-    in_single = in_double = False
+    in_single = in_double = escaped = False
     for i, ch in enumerate(token):
-        if ch == "'" and not in_double:
+        if escaped:  # the character after a backslash inside a double-quoted scalar
+            escaped = False
+        elif in_double and ch == "\\":
+            escaped = True
+        elif ch == "'" and not in_double:
             in_single = not in_single
         elif ch == '"' and not in_single:
             in_double = not in_double
@@ -641,7 +686,19 @@ _ESCAPES = {
     "/": "/",
     "b": "\b",
     "f": "\f",
+    # The rest of YAML's double-quoted escapes, so a hand-edited cassette reads the
+    # same here as it does with PyYAML.
+    "a": "\a",
+    "v": "\v",
+    "e": "\x1b",
+    " ": " ",
+    "N": "\x85",
+    "_": "\xa0",
+    "L": "\u2028",
+    "P": "\u2029",
 }
+# \xNN, \uNNNN and \UNNNNNNNN: escape letter -> number of hex digits.
+_HEX_ESCAPES = {"x": 2, "u": 4, "U": 8}
 
 
 def _decode_escapes(s: str) -> str:
@@ -655,12 +712,13 @@ def _decode_escapes(s: str) -> str:
                 out.append(_ESCAPES[nxt])
                 i += 2
                 continue
-            if nxt == "u" and i + 5 < len(s) + 1:
+            width = _HEX_ESCAPES.get(nxt)
+            if width is not None and i + 2 + width <= len(s):
                 try:
-                    out.append(chr(int(s[i + 2 : i + 6], 16)))
-                    i += 6
+                    out.append(chr(int(s[i + 2 : i + 2 + width], 16)))
+                    i += 2 + width
                     continue
-                except ValueError:
+                except (ValueError, OverflowError):
                     pass
             out.append(nxt)
             i += 2

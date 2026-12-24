@@ -119,3 +119,114 @@ def _pyyaml_installed() -> bool:
     except Exception:
         return False
     return True
+
+
+# Strings a YAML stream cannot carry verbatim, or that a reader silently rewrites.
+# Each of these used to make a cassette unreadable, unwritable, or different on load —
+# and differently depending on whether PyYAML was installed.
+AWKWARD: list[str] = [
+    "a\x00b",  # NUL: PyYAML refused the whole file
+    "\x1b[31mred\x1b[0m",  # ANSI colour codes, as in captured terminal output
+    "a\x7fb",
+    "a\x85b",  # NEL: read back as a space
+    "a\x9bb",
+    "10%\r50%\r100%",  # a progress bar: a bare CR is a line break to YAML
+    "a\u2028b",
+    "a\u2029b",
+    "a\ufffeb",
+    "a\ud83db",  # a lone surrogate cannot be encoded as UTF-8 at all
+    "trailing space ",  # plain scalars lose surrounding whitespace
+    "3.",  # ...and these four were read back as numbers
+    "1_000.5",
+    "0b101",
+    "0x_1f",
+    'say "hi" # not a comment\n\n',  # an escaped quote, then what looks like a comment
+    "\xa0\nline above holds only a no-break space",
+    "x\x0by\nz\x0cw\n",
+]
+
+
+@pytest.mark.parametrize("force_stdlib", [True, False])
+@pytest.mark.parametrize("value", AWKWARD)
+def test_awkward_strings_roundtrip(
+    monkeypatch: pytest.MonkeyPatch, force_stdlib: bool, value: str
+) -> None:
+    y = _reload_yaml(monkeypatch, force_stdlib)
+    obj = {"value": value, "items": [value, {"nested": value}], "key " + value: "x"}
+    text = y.dump(obj)
+    text.encode("utf-8")  # the cassette must be writable to disk
+    assert y.load(text) == obj
+
+
+@pytest.mark.parametrize("force_stdlib", [True, False])
+def test_multiline_strings_as_list_items(
+    monkeypatch: pytest.MonkeyPatch, force_stdlib: bool
+) -> None:
+    """A multi-line string directly inside a list (a retrieved document, say).
+
+    The stdlib parser used to return it empty and drop every item after it.
+    """
+
+    y = _reload_yaml(monkeypatch, force_stdlib)
+    for obj in (
+        {"docs": ["one line", "first\nsecond", "para one\n\npara two", "ends\n"], "after": 1},
+        ["top\nlevel", "next"],
+        [["in\nner", "y"], "z"],
+        {"a": [{"b": ["x\ny"]}], "c": 1},
+    ):
+        assert y.load(y.dump(obj)) == obj
+
+
+@pytest.mark.parametrize("force_stdlib", [True, False])
+def test_randomized_string_roundtrip(monkeypatch: pytest.MonkeyPatch, force_stdlib: bool) -> None:
+    """Seeded, so it is deterministic: any string must survive both YAML paths."""
+
+    import random
+
+    y = _reload_yaml(monkeypatch, force_stdlib)
+    pool = [
+        *"ab z:#-'\"\\{}[],&*!|>%@`?=~.0123",
+        *["\n", "\t", "\r", "\x00", "\x07", "\x0b", "\x0c", "\x1b", "\x1c", "\x7f", "\x85"],
+        *["\x9b", "\xa0", "\u2028", "\u2029", "\ufeff", "\ufffe", "\ud83d", "\U0001f600"],
+        *["é", "日", "  ", "\n\n", " \n"],
+    ]
+    rng = random.Random(20261224)
+    for _ in range(1500):
+        value = "".join(rng.choice(pool) for _ in range(rng.randint(0, 10)))
+        obj = {"value": value, "items": [value, {"nested": value}], "key" + value: "x"}
+        text = y.dump(obj)
+        text.encode("utf-8")
+        assert y.load(text) == obj, repr(value)
+
+
+def test_stdlib_reads_every_double_quoted_escape(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hand-edited cassette must mean the same with or without PyYAML."""
+
+    y = _reload_yaml(monkeypatch, True)
+    text = 'v: "\\x41\\u0042\\U00000043 \\e\\a\\v\\N\\_\\L\\P \\"q\\" # kept"\n"k\\"\\t": 1\n'
+    expected = {"v": 'ABC \x1b\a\v\x85\xa0\u2028\u2029 "q" # kept', 'k"\t': 1}
+    assert y.load(text) == expected
+    pytest.importorskip("yaml")
+    assert _reload_yaml(monkeypatch, False).load(text) == expected  # PyYAML agrees
+
+
+@pytest.mark.parametrize("force_stdlib", [True, False])
+def test_cassette_with_awkward_tool_output_replays(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, force_stdlib: bool
+) -> None:
+    _reload_yaml(monkeypatch, force_stdlib)
+    from agenttape import retrieval, use_cassette
+
+    docs = ["# Title\n\nFirst paragraph.\n", "\x1b[32mok\x1b[0m\r\n", "plain", "ends with space "]
+    calls = {"n": 0}
+
+    @retrieval
+    def search(query: str) -> list[str]:
+        calls["n"] += 1
+        return list(docs)
+
+    with use_cassette("awkward", mode="record", cassette_dir=tmp_path):
+        assert search("q") == docs
+    with use_cassette("awkward", mode="none", cassette_dir=tmp_path):
+        assert search("q") == docs
+    assert calls["n"] == 1

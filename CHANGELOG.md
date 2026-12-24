@@ -8,6 +8,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A multi-line string directly inside a list is no longer lost without PyYAML.**
+  On the dependency-free path the stdlib parser measured a list item's block scalar
+  from the wrong column, so the string came back empty and every item after it was
+  dropped — a retrieval that returns a list of documents, or a list of multi-line
+  inputs, replayed as `['']`. (With PyYAML installed the same cassette read fine.)
+- **Control characters no longer make a cassette unreadable, or unwritable.** A
+  recorded string containing NUL, ESC (ANSI colour codes in captured terminal
+  output), DEL or another C0/C1 control was written verbatim: PyYAML then refused to
+  load the whole file, a NEL came back as a space, a bare carriage return (a progress
+  bar) was turned into a space or cut the value short, and a lone surrogate made the
+  write itself fail with `UnicodeEncodeError`, losing the recording. Such strings are
+  now written as a double-quoted scalar with escapes, which both parsers read back
+  exactly — including when they are mapping keys.
+- **Strings keep their exact value and type through YAML.** A string ending in a
+  space lost it; `"3."`, `"1_000.5"` and `"0b101"` came back as numbers. They are now
+  quoted. In the stdlib parser, an escaped quote followed by ` #` inside a
+  double-quoted scalar is no longer cut off as a comment, a block-scalar line holding
+  only a no-break (or other Unicode) space is no longer treated as blank, and every
+  YAML double-quoted escape (`\x`, `\U`, `\e`, `\N`, …) is understood, so a
+  hand-edited cassette means the same with or without PyYAML. A seeded randomized
+  round-trip test now guards both paths.
 - **Replay can no longer leak through `aiohttp`, `urllib3` or `httpx2`.** Only
   `httpx` and `requests` were intercepted, so a call made with any other HTTP stack
   was invisible: never recorded, and — worse — executed *for real* during replay, the
